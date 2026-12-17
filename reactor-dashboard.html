@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Unit-3 Monitoring Console</title>
+
+<!-- Two Google fonts: one monospace for instrument readouts (looks like real
+     control-room displays), one sans-serif for labels and body text. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<style>
+  /* ============================================================
+     1. DESIGN TOKENS
+     Keeping every color/font in one place at the top makes the
+     whole page easy to re-theme later. This is a habit worth
+     building early: never hard-code a color deep in the CSS.
+     ============================================================ */
+  :root{
+    --bg:            #0e1416;
+    --panel:         #161f22;
+    --panel-border:  #263136;
+    --text-main:     #d9e2e4;
+    --text-dim:      #7f9299;
+    --text-faint:    #4c5c61;
+
+    --ok:            #3ddc84;   /* normal operation   */
+    --caution:       #f2a93b;   /* watch this value    */
+    --alarm:         #e5484d;   /* out of safe range   */
+    --info:          #4fa8e0;   /* neutral / coolant   */
+
+    --font-display:  'IBM Plex Sans', sans-serif;
+    --font-data:      'IBM Plex Mono', monospace;
+  }
+
+  *{ box-sizing: border-box; margin:0; padding:0; }
+
+  body{
+    background: var(--bg);
+    color: var(--text-main);
+    font-family: var(--font-display);
+    /* Subtle grid texture in the background, like graph paper on a
+       control room desk. Pure CSS, no image file needed. */
+    background-image:
+      linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
+    background-size: 28px 28px;
+    padding: 20px;
+  }
+
+  /* ============================================================
+     2. HEADER
+     ============================================================ */
+  header{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:12px;
+    border-bottom:1px solid var(--panel-border);
+    padding-bottom:16px;
+    margin-bottom:20px;
+  }
+
+  .plant-id{
+    display:flex;
+    flex-direction:column;
+    gap:2px;
+  }
+  .plant-id .eyebrow{
+    font-family: var(--font-data);
+    font-size:12px;
+    letter-spacing:2px;
+    color: var(--text-dim);
+  }
+  .plant-id h1{
+    font-size:22px;
+    letter-spacing:1px;
+  }
+
+  .header-right{
+    display:flex;
+    align-items:center;
+    gap:24px;
+  }
+
+  .status-pill{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    font-family:var(--font-data);
+    font-size:13px;
+    padding:6px 14px;
+    border:1px solid var(--ok);
+    border-radius:999px;
+    color: var(--ok);
+  }
+  .status-pill .dot{
+    width:8px; height:8px; border-radius:50%;
+    background: var(--ok);
+    box-shadow: 0 0 8px var(--ok);
+    animation: pulse 2s infinite ease-in-out;
+  }
+  @keyframes pulse{
+    0%,100%{ opacity:1; }
+    50%{ opacity:0.4; }
+  }
+
+  #clock{
+    font-family:var(--font-data);
+    font-size:14px;
+    color:var(--text-dim);
+  }
+
+  /* ============================================================
+     3. TOP SUMMARY STRIP — four big headline numbers
+     ============================================================ */
+  .summary-strip{
+    display:grid;
+    grid-template-columns:repeat(4,1fr);
+    gap:14px;
+    margin-bottom:20px;
+  }
+  .summary-card{
+    background:var(--panel);
+    border:1px solid var(--panel-border);
+    border-radius:8px;
+    padding:16px 18px;
+    border-left:3px solid var(--ok);
+  }
+  .summary-card .label{
+    font-size:12px;
+    color:var(--text-dim);
+    text-transform:uppercase;
+    letter-spacing:1px;
+    margin-bottom:6px;
+  }
+  .summary-card .value{
+    font-family:var(--font-data);
+    font-size:28px;
+    font-weight:600;
+  }
+  .summary-card .unit{
+    font-size:14px;
+    color:var(--text-dim);
+    margin-left:4px;
+  }
+  .summary-card .plain{
+    font-size:11.5px;
+    line-height:1.4;
+    color:var(--text-dim);
+    margin-top:8px;
+    padding-top:8px;
+    border-top:1px dashed var(--panel-border);
+  }
+
+  /* --- Beginner's guide panel --- */
+  .guide-panel{
+    margin-bottom:20px;
+    border-left:3px solid var(--info);
+  }
+  .guide-panel h2{ margin-bottom:12px; }
+  .guide-toggle-btn{
+    font-family:var(--font-data);
+    font-size:11px;
+    background:transparent;
+    color:var(--info);
+    border:1px solid var(--info);
+    border-radius:4px;
+    padding:3px 10px;
+    cursor:pointer;
+    text-transform:uppercase;
+    letter-spacing:1px;
+  }
+  .guide-toggle-btn:hover{ background:rgba(79,168,224,0.12); }
+  .guide-body p{
+    font-size:13.5px;
+    line-height:1.6;
+    color:var(--text-main);
+    margin-bottom:10px;
+  }
+  .guide-body ul{
+    list-style:none;
+    margin-bottom:10px;
+  }
+  .guide-body li{
+    font-size:13px;
+    line-height:1.6;
+    color:var(--text-dim);
+    padding:6px 0 6px 16px;
+    border-left:2px solid var(--panel-border);
+    margin-bottom:6px;
+  }
+  .guide-body li strong{ color:var(--text-main); }
+
+  /* ============================================================
+     4. MAIN GRID OF PANELS
+     ============================================================ */
+  .grid{
+    display:grid;
+    grid-template-columns: 1.3fr 1fr 1fr;
+    gap:16px;
+  }
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--panel-border);
+    border-radius:8px;
+    padding:18px;
+  }
+  .panel h2{
+    font-size:13px;
+    letter-spacing:1.5px;
+    text-transform:uppercase;
+    color:var(--text-dim);
+    margin-bottom:16px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+  }
+  .panel h2 span.tag{
+    font-family:var(--font-data);
+    font-size:11px;
+    color:var(--text-faint);
+  }
+  .panel-plain{
+    font-size:12px;
+    line-height:1.5;
+    color:var(--text-dim);
+    margin:-8px 0 14px 0;
+  }
+
+  /* --- Reactor core gauge (signature element) --- */
+  .core-panel{ grid-row: span 2; }
+  .gauge-wrap{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    margin-bottom:10px;
+  }
+  .gauge-value{
+    font-family:var(--font-data);
+    font-size:36px;
+    font-weight:700;
+    margin-top:-64px;
+  }
+  .gauge-caption{
+    font-size:12px;
+    color:var(--text-dim);
+    margin-bottom:10px;
+  }
+
+  /* --- Control rod bank --- */
+  .rod-bank{
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-end;
+    height:120px;
+    gap:6px;
+    margin-top:10px;
+    padding:0 4px;
+    border-bottom:1px dashed var(--panel-border);
+  }
+  .rod{
+    flex:1;
+    background:linear-gradient(180deg, var(--info), #2c6f96);
+    border-radius:2px 2px 0 0;
+    position:relative;
+    transition: height 0.6s ease;
+  }
+  .rod-labels{
+    display:flex;
+    justify-content:space-between;
+    padding:0 4px;
+    margin-top:6px;
+  }
+  .rod-labels span{
+    flex:1;
+    text-align:center;
+    font-family:var(--font-data);
+    font-size:10px;
+    color:var(--text-faint);
+  }
+
+  /* --- Generic readout rows (used in several panels) --- */
+  .readout{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:9px 0;
+    border-bottom:1px solid var(--panel-border);
+  }
+  .readout:last-child{ border-bottom:none; }
+  .readout .name{ font-size:13px; color:var(--text-main); }
+  .readout .name small{ display:block; color:var(--text-faint); font-size:10px; }
+  .readout .reading{
+    font-family:var(--font-data);
+    font-size:15px;
+    text-align:right;
+  }
+
+  /* --- Bar meter (used for flow / pressure sliders) --- */
+  .meter{
+    height:6px;
+    background:#0b1113;
+    border-radius:3px;
+    overflow:hidden;
+    margin-top:6px;
+  }
+  .meter-fill{
+    height:100%;
+    border-radius:3px;
+    transition: width 0.8s ease;
+  }
+
+  /* --- Pump status lights --- */
+  .pump-row{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:10px 0;
+    border-bottom:1px solid var(--panel-border);
+  }
+  .pump-row:last-child{ border-bottom:none; }
+  .light{
+    width:10px; height:10px; border-radius:50%;
+    display:inline-block;
+    margin-right:8px;
+    box-shadow:0 0 6px currentColor;
+  }
+
+  /* --- Radiation sensors --- */
+  .rad-grid{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:10px;
+  }
+  .rad-cell{
+    background:#0f1719;
+    border:1px solid var(--panel-border);
+    border-radius:6px;
+    padding:10px;
+  }
+  .rad-cell .loc{ font-size:11px; color:var(--text-dim); }
+  .rad-cell .rad-val{
+    font-family:var(--font-data);
+    font-size:18px;
+    margin-top:4px;
+  }
+
+  /* --- Alarm / event log --- */
+  .log-panel{ grid-column: span 3; }
+  #log-list{
+    list-style:none;
+    max-height:170px;
+    overflow-y:auto;
+    font-family:var(--font-data);
+    font-size:12.5px;
+  }
+  #log-list li{
+    display:flex;
+    gap:12px;
+    padding:6px 0;
+    border-bottom:1px solid var(--panel-border);
+    color:var(--text-dim);
+  }
+  #log-list li .t{ color:var(--text-faint); white-space:nowrap; }
+  #log-list li.ok .t + span{ color:var(--ok); }
+  #log-list li.caution .t + span{ color:var(--caution); }
+  #log-list li.alarm .t + span{ color:var(--alarm); }
+
+  .text-ok{ color:var(--ok); }
+  .text-caution{ color:var(--caution); }
+  .text-alarm{ color:var(--alarm); }
+  .text-info{ color:var(--info); }
+
+  footer{
+    margin-top:18px;
+    text-align:center;
+    font-size:11px;
+    color:var(--text-faint);
+    font-family:var(--font-data);
+  }
+
+  /* Small screens: stack everything into one column */
+  @media (max-width: 900px){
+    .summary-strip{ grid-template-columns:1fr 1fr; }
+    .grid{ grid-template-columns:1fr; }
+    .core-panel{ grid-row:auto; }
+    .log-panel{ grid-column:auto; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- ================= HEADER ================= -->
+  <header>
+    <div class="plant-id">
+      <span class="eyebrow">TRAINING SIMULATOR // NOT CONNECTED TO A REAL PLANT</span>
+      <h1>UNIT-3 REACTOR MONITORING CONSOLE</h1>
+    </div>
+    <div class="header-right">
+      <div class="status-pill" id="plant-status">
+        <span class="dot"></span> NORMAL OPERATION
+      </div>
+      <div id="clock">--:--:--</div>
+    </div>
+  </header>
+
+  <!-- ================= TOP SUMMARY STRIP ================= -->
+  <div class="summary-strip">
+    <div class="summary-card" style="border-left-color:var(--ok)">
+      <div class="label">Reactor Power</div>
+      <div class="value" id="sum-power">100<span class="unit">%</span></div>
+      <div class="plain">How hard the reactor is working, as a % of its max design output.</div>
+    </div>
+    <div class="summary-card" style="border-left-color:var(--ok)">
+      <div class="label">Core Outlet Temp</div>
+      <div class="value" id="sum-temp">315<span class="unit">&deg;C</span></div>
+      <div class="plain">How hot the water is as it leaves the reactor core.</div>
+    </div>
+    <div class="summary-card" style="border-left-color:var(--ok)">
+      <div class="label">Primary Pressure</div>
+      <div class="value" id="sum-pressure">155<span class="unit">bar</span></div>
+      <div class="plain">Pressure keeping the cooling water liquid, not boiling, even at 300&deg;C+.</div>
+    </div>
+    <div class="summary-card" style="border-left-color:var(--ok)">
+      <div class="label">Generator Output</div>
+      <div class="value" id="sum-power-mw">1000<span class="unit">MWe</span></div>
+      <div class="plain">Electricity actually being sent out to the grid right now.</div>
+    </div>
+  </div>
+
+  <!-- ================= BEGINNER'S GUIDE ================= -->
+  <div class="panel guide-panel" id="guide-panel">
+    <h2>
+      How To Read This Dashboard
+      <button id="guide-toggle" class="guide-toggle-btn">Hide</button>
+    </h2>
+    <div class="guide-body" id="guide-body">
+      <p>This page copies the look of a real nuclear plant control room, but every number
+      on it is <strong>fake / simulated</strong> &mdash; it is generated by a small script
+      in this page, not read from an actual reactor. Here is the simple version of what
+      each part represents:</p>
+      <ul>
+        <li><strong>Reactor Core</strong> &mdash; the part that actually splits atoms and makes heat. The gauge shows how hot the water leaving it is, and the "rods" are the control rods: sliding them further in slows the reaction down, like a dimmer switch for the reactor.</li>
+        <li><strong>Primary Cooling System</strong> &mdash; pumps push water in a loop through the core to carry the heat away, the same idea as coolant flowing through a car engine.</li>
+        <li><strong>Steam &amp; Turbine</strong> &mdash; the heat is used to make steam, which spins a turbine connected to a generator &mdash; this is the part that actually makes electricity.</li>
+        <li><strong>Radiation Monitors</strong> &mdash; sensors placed around the site that constantly check radiation levels are safe, both for workers and for the public outside the fence.</li>
+        <li><strong>Event Log</strong> &mdash; a running diary of routine checks and any alerts, like a logbook an operator would keep during their shift.</li>
+      </ul>
+      <p>Colors mean the same thing in every panel: <span class="text-ok">green = normal</span>,
+      <span class="text-caution">amber = keep an eye on it</span>,
+      <span class="text-alarm">red = outside the safe range</span>.</p>
+    </div>
+  </div>
+
+  <!-- ================= MAIN GRID ================= -->
+  <div class="grid">
+
+    <!-- ---- REACTOR CORE PANEL (signature element) ---- -->
+    <div class="panel core-panel">
+      <h2>Reactor Core <span class="tag">RX-01</span></h2>
+      <p class="panel-plain">This is the heart of the plant &mdash; where splitting atoms releases heat.</p>
+
+      <div class="gauge-wrap">
+        <svg width="220" height="130" viewBox="0 0 220 130">
+          <!-- Background track of the gauge (a half circle) -->
+          <path d="M 20 110 A 90 90 0 0 1 200 110"
+                fill="none" stroke="#0b1113" stroke-width="14" stroke-linecap="round"/>
+          <!-- Foreground arc: its length is controlled from JS by
+               changing stroke-dasharray. Total arc length ≈ 282. -->
+          <path id="core-arc" d="M 20 110 A 90 90 0 0 1 200 110"
+                fill="none" stroke="var(--ok)" stroke-width="14" stroke-linecap="round"
+                stroke-dasharray="282" stroke-dashoffset="70"/>
+        </svg>
+        <div class="gauge-value" id="core-temp-val">315&deg;C</div>
+        <div class="gauge-caption">Core Outlet Temperature &mdash; safe range 280&ndash;325&deg;C</div>
+      </div>
+
+      <h2 style="margin-top:6px;">Control Rod Bank <span class="tag">8 RODS</span></h2>
+      <p class="panel-plain">Rods slide in to slow the reaction, and out to speed it up &mdash; like a dimmer switch.</p>
+      <div class="rod-bank" id="rod-bank">
+        <!-- 8 rod bars are generated by JavaScript below -->
+      </div>
+      <div class="rod-labels">
+        <span>R1</span><span>R2</span><span>R3</span><span>R4</span>
+        <span>R5</span><span>R6</span><span>R7</span><span>R8</span>
+      </div>
+    </div>
+
+    <!-- ---- COOLING SYSTEM PANEL ---- -->
+    <div class="panel">
+      <h2>Primary Cooling System <span class="tag">RCS</span></h2>
+      <p class="panel-plain">Pumps circulate water through the core to carry heat away, like coolant in a car engine.</p>
+
+      <div class="readout">
+        <div class="name">Coolant Flow Rate<small>Design ~ 21,000 m&sup3;/h</small></div>
+        <div class="reading text-ok" id="flow-val">20,850 m&sup3;/h</div>
+      </div>
+      <div class="meter"><div class="meter-fill" id="flow-meter" style="width:92%; background:var(--ok);"></div></div>
+
+      <div class="readout" style="margin-top:8px;">
+        <div class="name">Coolant Temp (Hot Leg)<small>Water temp heading away from the core</small></div>
+        <div class="reading" id="hot-leg-val">324&deg;C</div>
+      </div>
+      <div class="readout">
+        <div class="name">Coolant Temp (Cold Leg)<small>Water temp after giving up its heat</small></div>
+        <div class="reading" id="cold-leg-val">289&deg;C</div>
+      </div>
+
+      <h2 style="margin-top:18px;">Reactor Coolant Pumps <span class="tag">RCP</span></h2>
+      <div class="pump-row">
+        <div><span class="light" style="background:var(--ok); color:var(--ok);"></span>RCP-1</div>
+        <div class="reading" id="rcp1-rpm">1189 RPM</div>
+      </div>
+      <div class="pump-row">
+        <div><span class="light" style="background:var(--ok); color:var(--ok);"></span>RCP-2</div>
+        <div class="reading" id="rcp2-rpm">1192 RPM</div>
+      </div>
+      <div class="pump-row">
+        <div><span class="light" style="background:var(--ok); color:var(--ok);"></span>RCP-3</div>
+        <div class="reading" id="rcp3-rpm">1185 RPM</div>
+      </div>
+      <div class="pump-row">
+        <div><span class="light" style="background:var(--caution); color:var(--caution);"></span>RCP-4 <small style="color:var(--text-faint)">(standby)</small></div>
+        <div class="reading text-caution">0 RPM</div>
+      </div>
+    </div>
+
+    <!-- ---- STEAM / TURBINE + RADIATION PANEL ---- -->
+    <div class="panel">
+      <h2>Steam &amp; Turbine <span class="tag">SG / TRB</span></h2>
+      <p class="panel-plain">Heat boils water into steam, and the steam spins a turbine to make electricity.</p>
+      <div class="readout">
+        <div class="name">Steam Generator Pressure<small>Pressure of the steam driving the turbine</small></div>
+        <div class="reading" id="sg-pressure">68 bar</div>
+      </div>
+      <div class="readout">
+        <div class="name">Turbine Speed<small>How fast the turbine (and generator) spin</small></div>
+        <div class="reading" id="turbine-rpm">3600 RPM</div>
+      </div>
+      <div class="readout">
+        <div class="name">Feedwater Temp<small>Temp of water returning to the steam generator</small></div>
+        <div class="reading" id="feedwater-temp">227&deg;C</div>
+      </div>
+
+      <h2 style="margin-top:18px;">Radiation Monitors <span class="tag">&mu;Sv/h</span></h2>
+      <p class="panel-plain">Sensors around the site checking radiation stays safe for workers and the public.</p>
+      <div class="rad-grid">
+        <div class="rad-cell">
+          <div class="loc">Containment</div>
+          <div class="rad-val text-ok" id="rad-1">0.31</div>
+        </div>
+        <div class="rad-cell">
+          <div class="loc">Aux Building</div>
+          <div class="rad-val text-ok" id="rad-2">0.18</div>
+        </div>
+        <div class="rad-cell">
+          <div class="loc">Site Boundary</div>
+          <div class="rad-val text-ok" id="rad-3">0.04</div>
+        </div>
+        <div class="rad-cell">
+          <div class="loc">Control Room</div>
+          <div class="rad-val text-ok" id="rad-4">0.02</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ---- EVENT LOG (spans full width) ---- -->
+    <div class="panel log-panel">
+      <h2>Event Log <span class="tag">LIVE FEED</span></h2>
+      <ul id="log-list">
+        <li class="ok"><span class="t">[00:00:00]</span><span>All systems nominal. Monitoring started.</span></li>
+      </ul>
+    </div>
+
+  </div>
+
+  <footer>
+    Simulated data for training purposes &middot; refreshes every 3 seconds &middot; built as a learning project
+  </footer>
+
+<script>
+/* ================================================================
+   NUCLEAR PLANT DASHBOARD — SIMULATION SCRIPT
+   ----------------------------------------------------------------
+   Everything below is plain JavaScript: no frameworks, no build
+   step. The idea is to keep it readable for someone still learning.
+
+   The general pattern used everywhere in this file is:
+     1. Pick a starting value.
+     2. Every few seconds, nudge it slightly up or down at random
+        (this simulates a real sensor "wobbling" around its normal
+        reading).
+     3. Push the new number into the page with document.getElementById.
+     4. If a value drifts outside its safe range, recolor it and
+        log an event.
+   ================================================================ */
+
+// ---- 0. BEGINNER'S GUIDE TOGGLE --------------------------------------
+// Lets the viewer collapse the explanation panel once they've read it.
+const guideToggle = document.getElementById('guide-toggle');
+const guideBody = document.getElementById('guide-body');
+guideToggle.addEventListener('click', () => {
+  const isHidden = guideBody.style.display === 'none';
+  guideBody.style.display = isHidden ? 'block' : 'none';
+  guideToggle.textContent = isHidden ? 'Hide' : 'Show';
+});
+
+// ---- 1. LIVE CLOCK -------------------------------------------------
+function updateClock(){
+  const now = new Date();
+  document.getElementById('clock').textContent = now.toLocaleTimeString('en-GB', { hour12:false });
+}
+updateClock();
+setInterval(updateClock, 1000);
+
+// ---- 2. SMALL HELPER FUNCTIONS -------------------------------------
+
+// Returns a random number between min and max (inclusive-ish)
+function randomBetween(min, max){
+  return Math.random() * (max - min) + min;
+}
+
+// Nudges "value" up or down by a small random amount, but keeps
+// it inside [min, max] so numbers don't wander off to something silly.
+function wobble(value, min, max, step){
+  const next = value + randomBetween(-step, step);
+  return Math.min(max, Math.max(min, next));
+}
+
+// Adds one line to the event log at the top of the list
+function addLogEntry(message, level){
+  // level is one of 'ok', 'caution', 'alarm' — used for the CSS color
+  const list = document.getElementById('log-list');
+  const li = document.createElement('li');
+  li.className = level;
+  const time = new Date().toLocaleTimeString('en-GB', { hour12:false });
+  li.innerHTML = `<span class="t">[${time}]</span><span>${message}</span>`;
+  list.prepend(li);
+
+  // Keep the log from growing forever — only keep the latest 30 lines
+  while(list.children.length > 30){
+    list.removeChild(list.lastChild);
+  }
+}
+
+// ---- 3. REACTOR CORE GAUGE -----------------------------------------
+// The gauge is an SVG arc. Its full length is ~282 units.
+// stroke-dashoffset controls how much of the arc is "hidden", so a
+// SMALLER offset means MORE of the arc is filled in (hotter reading).
+let coreTemp = 315; // degrees C, safe range 280-325
+
+function updateCoreGauge(){
+  coreTemp = wobble(coreTemp, 300, 322, 2);
+
+  const arc = document.getElementById('core-arc');
+  const label = document.getElementById('core-temp-val');
+  const summaryTemp = document.getElementById('sum-temp');
+
+  // Map temperature (280-325) onto the arc length (282-0)
+  const minT = 280, maxT = 325, arcLength = 282;
+  const fraction = (coreTemp - minT) / (maxT - minT);
+  const offset = arcLength * (1 - fraction);
+  arc.style.strokeDashoffset = offset;
+
+  label.textContent = coreTemp.toFixed(0) + '°C';
+  summaryTemp.innerHTML = coreTemp.toFixed(0) + '<span class="unit">°C</span>';
+
+  // Recolor based on how close we are to the edge of the safe range
+  let color = 'var(--ok)';
+  if(coreTemp > 320 || coreTemp < 285){ color = 'var(--caution)'; }
+  arc.style.stroke = color;
+  label.style.color = color;
+}
+
+// ---- 4. CONTROL ROD BANK -------------------------------------------
+// Build 8 rod bars once, store their insertion % so we can animate them
+const rodBank = document.getElementById('rod-bank');
+const rodInsertion = [12, 14, 11, 15, 13, 12, 14, 10]; // % inserted
+
+rodInsertion.forEach((pct, i) => {
+  const bar = document.createElement('div');
+  bar.className = 'rod';
+  bar.id = 'rod-' + i;
+  bar.style.height = pct + '%';
+  bar.title = 'Rod ' + (i+1) + ': ' + pct + '% inserted';
+  rodBank.appendChild(bar);
+});
+
+function updateRods(){
+  rodInsertion.forEach((pct, i) => {
+    rodInsertion[i] = wobble(pct, 8, 20, 1.5);
+    const bar = document.getElementById('rod-' + i);
+    bar.style.height = rodInsertion[i] + '%';
+  });
+}
+
+// ---- 5. COOLING SYSTEM ----------------------------------------------
+let flow = 20850, hotLeg = 324, coldLeg = 289;
+
+function updateCooling(){
+  flow = wobble(flow, 20200, 21200, 80);
+  hotLeg = wobble(hotLeg, 320, 328, 0.6);
+  coldLeg = wobble(coldLeg, 286, 292, 0.5);
+
+  document.getElementById('flow-val').textContent = Math.round(flow).toLocaleString() + ' m³/h';
+  document.getElementById('flow-meter').style.width = ((flow-19000)/(22000-19000)*100).toFixed(0) + '%';
+  document.getElementById('hot-leg-val').textContent = hotLeg.toFixed(0) + '°C';
+  document.getElementById('cold-leg-val').textContent = coldLeg.toFixed(0) + '°C';
+
+  // Pumps: small jitter around their nominal RPM
+  ['rcp1-rpm','rcp2-rpm','rcp3-rpm'].forEach((id, i) => {
+    const base = [1189, 1192, 1185][i];
+    document.getElementById(id).textContent = Math.round(wobble(base, base-6, base+6, 3)) + ' RPM';
+  });
+}
+
+// ---- 6. STEAM / TURBINE ----------------------------------------------
+let sgPressure = 68, turbineRpm = 3600, feedwaterTemp = 227, generatorMw = 1000;
+
+function updateSteam(){
+  sgPressure = wobble(sgPressure, 65, 71, 0.6);
+  turbineRpm = wobble(turbineRpm, 3595, 3605, 1.5);
+  feedwaterTemp = wobble(feedwaterTemp, 224, 230, 0.5);
+  generatorMw = wobble(generatorMw, 985, 1010, 3);
+
+  document.getElementById('sg-pressure').textContent = sgPressure.toFixed(0) + ' bar';
+  document.getElementById('turbine-rpm').textContent = turbineRpm.toFixed(0) + ' RPM';
+  document.getElementById('feedwater-temp').textContent = feedwaterTemp.toFixed(0) + '°C';
+  document.getElementById('sum-power-mw').innerHTML = generatorMw.toFixed(0) + '<span class="unit">MWe</span>';
+}
+
+// ---- 7. RADIATION MONITORS --------------------------------------------
+let radLevels = { 'rad-1': 0.31, 'rad-2': 0.18, 'rad-3': 0.04, 'rad-4': 0.02 };
+// Rough "this is fine" ceilings for each location, just for this demo
+const radCeilings = { 'rad-1': 1.0, 'rad-2': 0.6, 'rad-3': 0.15, 'rad-4': 0.1 };
+
+function updateRadiation(){
+  Object.keys(radLevels).forEach(id => {
+    radLevels[id] = wobble(radLevels[id], 0.0, radCeilings[id]*1.3, radCeilings[id]*0.04);
+    const el = document.getElementById(id);
+    el.textContent = radLevels[id].toFixed(2);
+
+    el.classList.remove('text-ok','text-caution','text-alarm');
+    if(radLevels[id] > radCeilings[id]){
+      el.classList.add('text-alarm');
+    } else if(radLevels[id] > radCeilings[id]*0.75){
+      el.classList.add('text-caution');
+    } else {
+      el.classList.add('text-ok');
+    }
+  });
+}
+
+// ---- 8. OCCASIONAL LOG EVENTS -----------------------------------------
+// Every so often, drop a plausible routine log line so the panel feels alive
+const routineEvents = [
+  ['Routine surveillance check completed on RCP-2.', 'ok'],
+  ['Chemistry sample taken from primary loop — within spec.', 'ok'],
+  ['Turbine vibration monitor self-test passed.', 'ok'],
+  ['Feedwater flow trending within normal band.', 'ok'],
+  ['Radiation monitor RM-3 calibration check passed.', 'ok'],
+];
+
+function maybeLogEvent(){
+  // ~30% chance every cycle so the log doesn't spam too fast
+  if(Math.random() < 0.3){
+    const [msg, level] = routineEvents[Math.floor(Math.random()*routineEvents.length)];
+    addLogEntry(msg, level);
+  }
+}
+
+// ---- 9. MAIN LOOP -------------------------------------------------------
+// Run every function once immediately so the page isn't blank,
+// then repeat on a timer to simulate "live" sensor updates.
+function tick(){
+  updateCoreGauge();
+  updateRods();
+  updateCooling();
+  updateSteam();
+  updateRadiation();
+  maybeLogEvent();
+}
+
+tick();
+setInterval(tick, 3000); // every 3 seconds, like a slow-refresh SCADA screen
+</script>
+
+</body>
+</html>
